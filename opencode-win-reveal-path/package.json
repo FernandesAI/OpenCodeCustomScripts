@@ -1,0 +1,25 @@
+{
+  "name": "opencode-win-reveal-path",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpenCode Desktop plugin that adds an \"Open file location...\" context menu item for Windows paths.",
+  "type": "module",
+  "exports": {
+    "./gui-experimental": "./dist/gui-experimental.cjs"
+  },
+  "scripts": {
+    "build": "vite build",
+    "watch": "vite build --watch"
+  },
+  "dependencies": {
+    "@opencode/plugin": "^2.4.5",
+    "effect": "4.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "solid-js": "^1.9.17",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "vite-plugin-solid": "^2.11.17"
+  }
+}
