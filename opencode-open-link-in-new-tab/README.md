@@ -24,3 +24,9 @@ Add the absolute directory to `plugins` in `~/.config/opencode/opencode.json` or
 ```
 
 A package directory under `~/.config/opencode/plugins/` is auto-discovered. Reload or restart OpenCode Desktop. Browser availability and `canOpen` are checked before opening; no menu action is attempted when no current session or browser pane can accept the URL.
+
+
+## Shared coordinator
+
+Works standalone or with opencode-win-reveal-path. Both packages ship identical src/context-menu-coordinator.ts; at runtime the first loaded copy shares one versioned coordinator. Original and third-party listeners and menu items are preserved, injected items are ordered before copyLink when present, injection errors leave the ordinary menu intact, and originals are restored after the last registration unloads. Public plugin APIs are unchanged.
+

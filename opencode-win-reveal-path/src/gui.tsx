@@ -2,6 +2,7 @@ import { Ipc, Plugin, Style } from "@opencode/plugin/gui"
 import { Schema } from "effect"
 import { Show, createSignal, onCleanup } from "solid-js"
 import { render } from "solid-js/web"
+import { registerContextMenuInjector } from "./context-menu-coordinator"
 import menuCss from "./menu.css?inline"
 
 /**
@@ -229,7 +230,6 @@ function Menu(props: {
 // menus. The flag lives on the realm's global object for as long as the first
 // copy's setup, so separately evaluated copies still see it.
 const WINDOW_INSTALLED = "__opencodeWinRevealPathWindow"
-const MAIN_INSTALLED = "__opencodeWinRevealPathMain"
 const EXTRACT_KEY = "__opencodeWinRevealPathExtract"
 const flags = globalThis as Record<string, unknown>
 
@@ -237,12 +237,6 @@ export default Plugin.define({
   os: ["windows"],
   i18n: { en: MESSAGE },
   async main(ctx) {
-    if (flags[MAIN_INSTALLED]) return
-    flags[MAIN_INSTALLED] = true
-    ctx.onCleanup(() => {
-      delete flags[MAIN_INSTALLED]
-    })
-
     const [electron, fs, path] = await Promise.all([
       import("electron"),
       import("node:fs"),
@@ -269,73 +263,32 @@ export default Plugin.define({
       revealPath,
     })
 
-    // OpenCode uses electron-context-menu. Add our item to its native menu.
-    const Menu = electron.Menu as any
-    const originalBuildFromTemplate = Menu.buildFromTemplate
-    type ContextMenuParams = { readonly x: number; readonly y: number }
-    type ContextMenuListener = (event: unknown, params: ContextMenuParams) => unknown
-    type DesktopWindow = ReturnType<typeof ctx.windows.list>[number]
-    type WebContents = DesktopWindow["webContents"]
-    const restorations: (() => void)[] = []
-
-    const attach = (window: DesktopWindow) => {
-      const webContents: WebContents = window.webContents
-      const originals = webContents.listeners("context-menu") as ContextMenuListener[]
-
-      for (const original of originals) {
-        webContents.removeListener("context-menu", original as never)
-
-        const wrapped = async (event: unknown, params: ContextMenuParams) => {
-          let localPath: string | undefined
-          try {
-            const x = Number(params.x) || 0
-            const y = Number(params.y) || 0
-            const script = `globalThis[${JSON.stringify(EXTRACT_KEY)}]?.(${x},${y})`
-            const raw = await webContents.executeJavaScript(script)
-            if (typeof raw === "string") localPath = resolve(raw)
-          } catch {
-            // Leave the app's ordinary context menu intact.
-          }
-
-          if (!localPath) return original(event, params)
-          const revealedPath = localPath
-
-          Menu.buildFromTemplate = (template: { id?: string; type?: string; label?: string; click?: () => void }[]) => {
-            const item = {
-              id: `${ctx.id}.open-file-location`,
-              label: "Open file location...",
-              click: () => {
-                revealPath(revealedPath)
-              },
-            }
-            const selectAll = template.findIndex((entry) => entry.id === "selectAll")
-            if (selectAll >= 0) template.splice(selectAll, 0, item)
-            else template.push(item)
-            return originalBuildFromTemplate.call(Menu, template)
-          }
-
-          try {
-            return original(event, params)
-          } finally {
-            Menu.buildFromTemplate = originalBuildFromTemplate
-          }
+    const unregisterContextMenu = registerContextMenuInjector(
+      ctx.id,
+      async (_event, params, webContents) => {
+        let localPath: string | undefined
+        try {
+          const x = Number(params?.x) || 0
+          const y = Number(params?.y) || 0
+          const script = `globalThis[${JSON.stringify(EXTRACT_KEY)}]?.(${x},${y})`
+          const raw = await webContents.executeJavaScript(script)
+          if (typeof raw === "string") localPath = resolve(raw)
+        } catch {}
+        if (!localPath) return undefined
+        const revealedPath = localPath
+        return {
+          item: {
+            id: `${ctx.id}.open-file-location`,
+            label: "Open file location...",
+            click: () => { revealPath(revealedPath) },
+          },
+          insertBefore: "selectAll",
         }
-
-        webContents.on("context-menu", wrapped as never)
-        restorations.push(() => {
-          webContents.removeListener("context-menu", wrapped as never)
-          webContents.on("context-menu", original as never)
-        })
-      }
-    }
-
-    for (const window of ctx.windows.list()) attach(window)
-    const stopOpen = ctx.windows.on("open", attach)
-    ctx.onCleanup(() => {
-      stopOpen()
-      while (restorations.length > 0) restorations.pop()?.()
-      Menu.buildFromTemplate = originalBuildFromTemplate
-    })
+      },
+      ctx.windows,
+      (electron as any).Menu,
+    )
+    ctx.onCleanup(unregisterContextMenu)
   },
   setup(ctx) {
     if (flags[WINDOW_INSTALLED]) return
